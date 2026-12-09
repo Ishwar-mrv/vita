@@ -24,8 +24,32 @@ import {
   MessageSquare,
   TrendingUp,
   GraduationCap,
+  BellRing,
+  CheckCheck,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import {
+  getAdminInboxNotifications,
+  markAdminInboxRead,
+} from "@/app/actions/lms/notifications";
+import { useAdminPushNotifications } from "@/hooks/useAdminPushNotifications";
+
+function resolveAdminNotificationHref(type?: string): string {
+  switch (String(type || "").toLowerCase()) {
+    case "admission":
+      return "/admissions";
+    case "fee_payment":
+      return "/fees";
+    case "contact_enquiry":
+      return "/contacts";
+    case "assignment_submission":
+      return "/lms/projects";
+    case "test_result":
+      return "/lms/tests";
+    default:
+      return "/notifications";
+  }
+}
 
 export interface NavSearchItem {
   title: string;
@@ -144,6 +168,17 @@ export default function AdminNavbar({
 
   const [recentNotifications, setRecentNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [adminUserId, setAdminUserId] = useState<string | null>(null);
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
+
+  const {
+    permission: pushPermission,
+    isSubscribed: isPushSubscribed,
+    isLoading: isPushBusy,
+    hasVapidKey,
+    requestPermission: requestPushPermission,
+    unsubscribe: unsubscribePush,
+  } = useAdminPushNotifications(adminUserId);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -151,9 +186,30 @@ export default function AdminNavbar({
   const notificationsRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  // 1. Load user profile & notification previews on mount
+  // 1. Load user profile, user-scoped inbox notifications & live realtime listener
   useEffect(() => {
     let isMounted = true;
+    let activeChannel: any;
+
+    const refreshInbox = async () => {
+      try {
+        const res = await getAdminInboxNotifications();
+        if (!isMounted) return;
+        if (res.userId) setAdminUserId(res.userId);
+        setRecentNotifications(res.items || []);
+        setUnreadCount(res.unreadCount || 0);
+      } catch {}
+    };
+
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "VISION_PUSH_RECEIVED") {
+        refreshInbox();
+      }
+    };
+
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    }
 
     async function loadData() {
       try {
@@ -164,6 +220,7 @@ export default function AdminNavbar({
         if (!isMounted) return;
 
         if (user) {
+          setAdminUserId(user.id);
           const { data: profile } = await supabase
             .from("profiles")
             .select("full_name, role, email")
@@ -177,20 +234,24 @@ export default function AdminNavbar({
             role: profile?.role ? profile.role.toUpperCase() : "Super Admin",
             email: user.email || "",
           });
-        }
 
-        // Fetch recent notifications
-        const { data: notifs } = await supabase
-          .from("notifications")
-          .select("id, title, message, type, created_at")
-          .order("created_at", { ascending: false })
-          .limit(4);
+          await refreshInbox();
 
-        if (!isMounted) return;
-
-        if (notifs) {
-          setRecentNotifications(notifs);
-          setUnreadCount(notifs.length);
+          activeChannel = supabase
+            .channel(`admin_inbox_${user.id}`)
+            .on(
+              "postgres_changes",
+              {
+                event: "*",
+                schema: "public",
+                table: "user_notifications",
+                filter: `user_id=eq.${user.id}`,
+              },
+              () => {
+                refreshInbox();
+              }
+            )
+            .subscribe();
         }
       } catch (e: any) {
         if (
@@ -208,6 +269,12 @@ export default function AdminNavbar({
 
     return () => {
       isMounted = false;
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+      }
+      if (activeChannel) {
+        supabase.removeChannel(activeChannel);
+      }
     };
   }, []);
 
@@ -512,47 +579,132 @@ export default function AdminNavbar({
 
           {isNotificationsOpen && (
             <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] max-w-sm sm:w-80 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
-              <div className="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Announcements
+                    Alerts & Inbox
                   </span>
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                    {recentNotifications.length}
-                  </span>
+                  {unreadCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300">
+                      {unreadCount} new
+                    </span>
+                  )}
                 </div>
-                <Link
-                  href="/notifications"
-                  onClick={() => setIsNotificationsOpen(false)}
-                  className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
-                >
-                  View All <ArrowRight size={10} />
-                </Link>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={isMarkingAll}
+                      onClick={async () => {
+                        setIsMarkingAll(true);
+                        const res = await markAdminInboxRead();
+                        if (res.success) {
+                          setRecentNotifications((prev) =>
+                            prev.map((item) => ({ ...item, is_read: true }))
+                          );
+                          setUnreadCount(0);
+                        }
+                        setIsMarkingAll(false);
+                      }}
+                      className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCheck size={11} />
+                      <span>Read all</span>
+                    </button>
+                  )}
+                  <Link
+                    href="/notifications"
+                    onClick={() => setIsNotificationsOpen(false)}
+                    className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
+                  >
+                    Center <ArrowRight size={10} />
+                  </Link>
+                </div>
               </div>
 
               <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">
                 {recentNotifications.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-400">
-                    No recent announcements.
+                    No admin alerts yet.
                   </div>
                 ) : (
-                  recentNotifications.map((notif) => (
-                    <div
-                      key={notif.id}
-                      className="p-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                        {notif.title}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
-                        {notif.message}
-                      </p>
-                    </div>
-                  ))
+                  recentNotifications.map((item) => {
+                    const notif = Array.isArray(item.notifications)
+                      ? item.notifications[0]
+                      : item.notifications;
+                    const targetHref = resolveAdminNotificationHref(notif?.type);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={async () => {
+                          if (!item.is_read) {
+                            setRecentNotifications((prev) =>
+                              prev.map((n) =>
+                                n.id === item.id ? { ...n, is_read: true } : n
+                              )
+                            );
+                            setUnreadCount((c) => Math.max(0, c - 1));
+                            await markAdminInboxRead(item.id);
+                          }
+                          setIsNotificationsOpen(false);
+                          router.push(targetHref);
+                        }}
+                        className={`w-full text-left p-3 hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors cursor-pointer flex items-start gap-2.5 ${
+                          !item.is_read ? "bg-blue-50/40 dark:bg-blue-950/20" : ""
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
+                            !item.is_read ? "bg-rose-500" : "bg-transparent"
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                            {notif?.title || "Admin Alert"}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                            {notif?.message || ""}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })
                 )}
               </div>
 
-              <div className="p-2.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800">
+              <div className="p-2.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                {hasVapidKey && (
+                  <button
+                    type="button"
+                    disabled={isPushBusy}
+                    onClick={async () => {
+                      if (pushPermission === "granted" && isPushSubscribed) {
+                        await unsubscribePush();
+                      } else {
+                        await requestPushPermission();
+                      }
+                    }}
+                    className={`w-full py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                      pushPermission === "granted" && isPushSubscribed
+                        ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60"
+                        : pushPermission === "denied"
+                          ? "bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/40"
+                          : "bg-blue-600 hover:bg-blue-700 text-white"
+                    }`}
+                  >
+                    <BellRing size={12} />
+                    <span>
+                      {isPushBusy
+                        ? "Updating Push..."
+                        : pushPermission === "granted" && isPushSubscribed
+                          ? "Push Alerts Active (Click to Pause)"
+                          : pushPermission === "denied"
+                            ? "Push Blocked in Browser Settings"
+                            : "Enable Admin Push Alerts"}
+                    </span>
+                  </button>
+                )}
                 <Link
                   href="/notifications"
                   onClick={() => setIsNotificationsOpen(false)}

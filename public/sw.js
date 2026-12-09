@@ -331,9 +331,15 @@ self.addEventListener('push', (event) => {
 
   if (event.data) {
     try {
-      payload = event.data.json();
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object') {
+        payload = {
+          ...payload,
+          ...parsed,
+        };
+      }
     } catch (e) {
-      payload.body = event.data.text();
+      payload.body = event.data.text() || payload.body;
     }
   }
 
@@ -352,14 +358,26 @@ self.addEventListener('push', (event) => {
   };
 
   event.waitUntil(
-    self.registration.showNotification(payload.title || 'Vision IT Institute', notificationOptions)
+    Promise.all([
+      self.registration.showNotification(payload.title || 'Vision IT Institute', notificationOptions),
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((clientList) => {
+          clientList.forEach((client) => {
+            try {
+              client.postMessage({ type: 'VISION_PUSH_RECEIVED', payload });
+            } catch {}
+          });
+        })
+        .catch(() => {}),
+    ])
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
-  if (event.action === 'dismiss') return;
+  if (event.action === 'dismiss' || event.action === 'close') return;
 
   const targetPath = event.notification.data?.url || '/dashboard';
   const targetUrl = new URL(targetPath, self.location.origin).href;
@@ -367,7 +385,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
+      .then(async (clientList) => {
         // If a window is already open at the target URL, focus it
         for (const client of clientList) {
           if (client.url === targetUrl && 'focus' in client) {
@@ -375,10 +393,16 @@ self.addEventListener('notificationclick', (event) => {
           }
         }
         // If an app window is open at any URL, navigate and focus
-        if (clientList.length > 0 && 'focus' in clientList[0] && 'navigate' in clientList[0]) {
+        if (clientList.length > 0) {
           const client = clientList[0];
-          client.navigate(targetUrl);
-          return client.focus();
+          if ('navigate' in client) {
+            try {
+              await client.navigate(targetUrl);
+            } catch {}
+          }
+          if ('focus' in client) {
+            return client.focus();
+          }
         }
         // Otherwise, open a fresh window
         if (self.clients.openWindow) {

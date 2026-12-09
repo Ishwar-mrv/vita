@@ -20,9 +20,11 @@ import {
   UserCheck,
   Bell,
   RotateCcw,
+  Send,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { updateAttendanceCell } from "@/app/actions/lms/attendance";
+import { notifySelectedStudents } from "@/app/actions/lms/notifications";
 import Image from "next/image";
 
 type AttendanceStatus = "present" | "late" | "absent";
@@ -132,6 +134,16 @@ export default function AttendanceMonthlySheet({
   const [showTotalsColumns, setShowTotalsColumns] = useState(true);
   const [editMode, setEditMode] = useState(false);
   const [selectedStudents, setSelectedStudents] = useState<Set<string>>(new Set());
+  const [isNotifyModalOpen, setIsNotifyModalOpen] = useState(false);
+  const [notifyTitle, setNotifyTitle] = useState("Attendance Notice 📅");
+  const [notifyMessage, setNotifyMessage] = useState(
+    "Kripya apni regular classes aur attendance par dhyan dein."
+  );
+  const [isSendingNotify, setIsSendingNotify] = useState(false);
+  const [notifyFeedback, setNotifyFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   // Data State
   const [loading, setLoading] = useState(false);
@@ -1114,13 +1126,134 @@ export default function AttendanceMonthlySheet({
               Clear
             </button>
             <button
-              disabled
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-indigo-600/50 text-white/60 rounded-xl cursor-not-allowed opacity-70"
-              title="Bulk notification feature jald hi aayega"
+              type="button"
+              onClick={() => {
+                setNotifyFeedback(null);
+                setIsNotifyModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition-colors cursor-pointer"
             >
               <Bell size={13} />
               <span>Notify</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Notify Selected Students Modal */}
+      {isNotifyModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !isSendingNotify && setIsNotifyModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Bell size={15} className="text-indigo-500" />
+                  <span>Notify Selected Students ({selectedStudents.size})</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Sends in-app notification &amp; Web Push alert.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSendingNotify}
+                onClick={() => setIsNotifyModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {notifyFeedback && (
+              <div
+                className={`p-2.5 rounded-xl text-xs font-medium ${
+                  notifyFeedback.type === "success"
+                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+                    : "bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300"
+                }`}
+              >
+                {notifyFeedback.text}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  value={notifyTitle}
+                  onChange={(e) => setNotifyTitle(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                  Message
+                </label>
+                <textarea
+                  rows={3}
+                  value={notifyMessage}
+                  onChange={(e) => setNotifyMessage(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isSendingNotify}
+                onClick={() => setIsNotifyModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSendingNotify || !notifyTitle.trim() || !notifyMessage.trim()}
+                onClick={async () => {
+                  setIsSendingNotify(true);
+                  setNotifyFeedback(null);
+                  const res = await notifySelectedStudents({
+                    studentIds: Array.from(selectedStudents),
+                    title: notifyTitle.trim(),
+                    message: notifyMessage.trim(),
+                    type: "warning",
+                    url: "/attendance",
+                  });
+                  setIsSendingNotify(false);
+                  if (res.error) {
+                    setNotifyFeedback({ type: "error", text: res.error });
+                  } else {
+                    setNotifyFeedback({
+                      type: "success",
+                      text: `Notification sent to ${res.count || selectedStudents.size} students.`,
+                    });
+                    setTimeout(() => {
+                      setIsNotifyModalOpen(false);
+                      setSelectedStudents(new Set());
+                      setNotifyFeedback(null);
+                    }, 900);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {isSendingNotify ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Send size={13} />
+                )}
+                <span>{isSendingNotify ? "Sending..." : "Send Notice"}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

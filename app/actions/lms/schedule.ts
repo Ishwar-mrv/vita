@@ -2,22 +2,13 @@
 
 import { requireAdmin } from "@/lib/require-admin";
 import { revalidatePath } from "next/cache";
-import { notifyStudents } from "@/lib/notify";
-import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getEligibleStudentIdsByAudience, notifyStudents } from "@/lib/notify";
 
 async function getStudentIdsForBatch(batch?: string, courseId?: string): Promise<string[]> {
-  const ids = new Set<string>();
-  if (batch) {
-    const { data: sData } = await supabaseAdmin.from("students").select("id").eq("batch", batch);
-    sData?.forEach((s: { id: string }) => ids.add(s.id));
-
-    const { data: eData } = await supabaseAdmin.from("enrollments").select("student_id").eq("batch", batch);
-    eData?.forEach((e: { student_id: string }) => ids.add(e.student_id));
-  } else if (courseId) {
-    const { data: eData } = await supabaseAdmin.from("enrollments").select("student_id").eq("course_id", courseId);
-    eData?.forEach((e: { student_id: string }) => ids.add(e.student_id));
-  }
-  return Array.from(ids);
+  return await getEligibleStudentIdsByAudience({
+    batches: batch ? [batch] : undefined,
+    courseIds: !batch && courseId ? [courseId] : undefined,
+  });
 }
 
 export async function createSchedule(data: {
@@ -47,6 +38,22 @@ export async function createSchedule(data: {
 
       if (error) return { error: "Failed to create event" };
 
+      if (data.batch || data.course_id) {
+        try {
+          const studentIds = await getStudentIdsForBatch(data.batch, data.course_id);
+          if (studentIds.length > 0) {
+            await notifyStudents(studentIds, {
+              title: data.type === "holiday" ? "Institute Holiday Notice 📢" : "Naya Event Update 📅",
+              body: `${data.title}: ${data.date}${data.start_time ? ` (${data.start_time})` : ""}.`,
+              url: "/calendar",
+              type: "schedule",
+            });
+          }
+        } catch (notifErr) {
+          console.error("[createSchedule] Failed to notify event:", notifErr);
+        }
+      }
+
       revalidatePath("/schedule");
       revalidatePath("/calendar");
       return { success: true };
@@ -69,10 +76,11 @@ export async function createSchedule(data: {
     try {
       const studentIds = await getStudentIdsForBatch(data.batch, data.course_id);
       if (studentIds.length > 0) {
+        const timePart = data.start_time ? ` ko ${data.start_time}` : "";
         await notifyStudents(studentIds, {
           title: "Nayi Class Schedule 📅",
-          body: `${data.title}: ${data.date} ko ${data.start_time} par hai.`,
-          url: "/student/schedule",
+          body: `${data.title}: ${data.date}${timePart} par hai.`,
+          url: "/calendar",
           type: "schedule"
         });
       }
@@ -150,15 +158,19 @@ export async function createBulkSchedule(items: Array<{
       }
     }
 
-    // Trigger single consolidated notification to related batch students
+    // Trigger single consolidated notification across all targeted batches/courses
     try {
-      const sampleItem = items[0];
-      const studentIds = await getStudentIdsForBatch(sampleItem.batch, sampleItem.course_id);
+      const allBatches = items.map((item) => item.batch).filter((b): b is string => Boolean(b));
+      const allCourseIds = items.map((item) => item.course_id).filter((c): c is string => Boolean(c));
+      const studentIds = await getEligibleStudentIdsByAudience({
+        batches: allBatches,
+        courseIds: allBatches.length === 0 ? allCourseIds : undefined,
+      });
       if (studentIds.length > 0) {
         await notifyStudents(studentIds, {
           title: "Nayi Classes Schedule Huin 📅",
           body: `Aapke batch ke liye ${items.length} nayi classes schedule ki gayi hain.`,
-          url: "/student/schedule",
+          url: "/calendar",
           type: "schedule"
         });
       }
@@ -241,7 +253,7 @@ export async function updateScheduleDate(data: {
         await notifyStudents(studentIds, {
           title: "Class Reschedule Hui ⏰",
           body: `${sched?.title || "Class"} reschedule hui: Nayi date ${data.date} hai.`,
-          url: "/student/schedule",
+          url: "/calendar",
           type: "schedule"
         });
       }

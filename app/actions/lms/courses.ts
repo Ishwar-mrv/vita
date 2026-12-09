@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/require-admin";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { notifyStudents } from "@/lib/notify";
+import { getEligibleStudentIdsByAudience, notifyStudents } from "@/lib/notify";
 
 export async function saveCourse(formData: any) {
   try {
@@ -214,35 +214,14 @@ export async function notifyMaterialPublished(materialId: string) {
       return { success: false, error: "Material not found" };
     }
 
-    const studentIds = new Set<string>();
-
-    if (mat.course_id) {
-      const { data: enrolledStudents } = await supabaseAdmin
-        .from("enrollments")
-        .select("student_id")
-        .eq("course_id", mat.course_id);
-
-      enrolledStudents?.forEach((e: { student_id: string }) => {
-        if (e.student_id) studentIds.add(e.student_id);
-      });
-    }
-
-    const batchList = Array.isArray(mat.batches) && mat.batches.length > 0 
-      ? mat.batches 
+    const batchList = Array.isArray(mat.batches) && mat.batches.length > 0
+      ? mat.batches
       : mat.batch ? [mat.batch] : [];
 
-    if (batchList.length > 0) {
-      const { data: batchStudents } = await supabaseAdmin
-        .from("students")
-        .select("id")
-        .in("batch", batchList);
-
-      batchStudents?.forEach((s: { id: string }) => {
-        if (s.id) studentIds.add(s.id);
-      });
-    }
-
-    const recipientList = Array.from(studentIds);
+    const recipientList = await getEligibleStudentIdsByAudience({
+      courseIds: mat.course_id ? [mat.course_id] : undefined,
+      batches: batchList,
+    });
     if (recipientList.length === 0) {
       return { success: true, count: 0 };
     }

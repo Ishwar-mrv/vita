@@ -2,7 +2,7 @@
 
 import { requireAdmin } from "@/lib/require-admin";
 import { supabaseAdmin } from "@/lib/supabase-admin";
-import { notifyStudents } from "@/lib/notify";
+import { getEligibleStudentIdsByAudience, notifyStudents } from "@/lib/notify";
 
 /**
  * Notifies students enrolled in an assignment's course or batches upon publishing.
@@ -35,42 +35,11 @@ export async function notifyAssignmentPublished(assignmentId: string) {
       if (lc.course_id) courseIds.add(lc.course_id);
     });
 
-    // 3. Find enrolled students
-    const studentIds = new Set<string>();
-
-    if (courseIds.size > 0) {
-      const { data: enrolledStudents } = await supabaseAdmin
-        .from("enrollments")
-        .select("student_id")
-        .in("course_id", Array.from(courseIds));
-
-      enrolledStudents?.forEach((e: { student_id: string }) => {
-        if (e.student_id) studentIds.add(e.student_id);
-      });
-    }
-
-    // Include batches if present
-    if (Array.isArray(assignment.batches) && assignment.batches.length > 0) {
-      const { data: batchStudents } = await supabaseAdmin
-        .from("students")
-        .select("id")
-        .in("batch", assignment.batches);
-
-      batchStudents?.forEach((s: { id: string }) => {
-        if (s.id) studentIds.add(s.id);
-      });
-
-      const { data: enrollBatchStudents } = await supabaseAdmin
-        .from("enrollments")
-        .select("student_id")
-        .in("batch", assignment.batches);
-
-      enrollBatchStudents?.forEach((e: { student_id: string }) => {
-        if (e.student_id) studentIds.add(e.student_id);
-      });
-    }
-
-    const recipientList = Array.from(studentIds);
+    // 3. Find eligible enrolled/batch students
+    const recipientList = await getEligibleStudentIdsByAudience({
+      courseIds: Array.from(courseIds),
+      batches: Array.isArray(assignment.batches) ? assignment.batches : undefined,
+    });
     if (recipientList.length === 0) {
       return { success: true, count: 0 };
     }

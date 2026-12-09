@@ -1,9 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { supabase } from "@/lib/supabase";
+import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { requireAdmin } from "@/lib/require-admin";
-import { sendPushNotification } from "@/lib/push";
+import { notifyAdmins } from "@/lib/notify";
 
 export async function deleteContact(id: string) {
   try {
@@ -46,6 +46,7 @@ export async function submitContactForm(formData: FormData) {
     return { error: "Message is too long (max 1000 characters)." };
   }
 
+  const supabase = await createServerSupabaseClient();
   const { error } = await supabase
     .from("contacts")
     .insert([{
@@ -62,34 +63,20 @@ export async function submitContactForm(formData: FormData) {
 
   revalidatePath("/contact");
 
-  // Send push notification to all admins asynchronously
+  // Send in-app & push notification to all active admins via supabaseAdmin
   try {
-    const { data: admins } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("role", "admin");
+    const previewMsg = message
+      ? (message.length > 60 ? `${message.substring(0, 60)}...` : message)
+      : "No message details provided.";
 
-    if (admins && admins.length > 0) {
-      const previewMsg = message 
-        ? (message.length > 60 ? `${message.substring(0, 60)}...` : message) 
-        : "No message details provided.";
-
-      await Promise.all(
-        admins.map(async (admin) => {
-          try {
-            await sendPushNotification(admin.id, {
-              title: "New Website Enquiry 🌐",
-              body: `${name} (${phone}) sent: "${previewMsg}"`,
-              url: "/admin/contacts"
-            });
-          } catch (err) {
-            console.error(`Failed to send push to admin ${admin.id}:`, err);
-          }
-        })
-      );
-    }
+    await notifyAdmins({
+      title: "New Website Enquiry 🌐",
+      body: `${name} (${phone}) sent: "${previewMsg}"`,
+      url: "/contacts",
+      type: "contact_enquiry",
+    });
   } catch (err) {
-    console.error("Failed to process admin push notifications for enquiry:", err);
+    console.error("Failed to notify admins for enquiry:", err);
   }
 
   return { success: true };

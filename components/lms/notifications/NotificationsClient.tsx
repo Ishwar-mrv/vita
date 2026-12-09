@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import {
   Bell,
   Send,
@@ -22,6 +23,26 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { sendNotification, deleteNotification } from "@/app/actions/lms/notifications";
+
+const AUTOMATED_TYPES = new Set([
+  "fee_reminder",
+  "fee_payment",
+  "assignment_submission",
+  "assignment_graded",
+  "test_result",
+  "contact_enquiry",
+  "admission",
+  "schedule",
+  "material",
+  "assignment",
+  "test",
+  "attendance",
+  "attendance_reminder",
+  "daily_class_reminder",
+  "daily_absent_reminder",
+  "course_progress",
+  "pending_course_reminder",
+]);
 
 const NOTIFICATION_TYPES = [
   {
@@ -60,6 +81,7 @@ type NotificationItem = {
   message: string;
   type: string;
   target_type?: string;
+  target_value?: string;
   created_at: string;
   total_delivered: number;
   read_count: number;
@@ -92,7 +114,9 @@ export default function NotificationsClient({
   students,
   batches,
 }: NotificationsClientProps) {
+  const router = useRouter();
   const [notifications, setNotifications] = useState<NotificationItem[]>(initialNotifications);
+  const [historyScope, setHistoryScope] = useState<"all" | "broadcasts" | "automated">("all");
   const [isPending, startTransition] = useTransition();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -148,8 +172,8 @@ export default function NotificationsClient({
           target_type: "all",
           target_value: "",
         });
-        // Reload to sync latest history
-        setTimeout(() => window.location.reload(), 1200);
+        // Refresh server data smoothly without full hard page reload
+        setTimeout(() => router.refresh(), 400);
       } else {
         setFeedback({
           type: "error",
@@ -174,15 +198,23 @@ export default function NotificationsClient({
   };
 
   const filteredNotifications = useMemo(() => {
-    if (!searchQuery.trim()) return notifications;
     const query = searchQuery.toLowerCase().trim();
-    return notifications.filter(
-      (n) =>
+    return notifications.filter((n) => {
+      const normalizedType = String(n.type || "info").toLowerCase();
+      if (historyScope === "broadcasts" && AUTOMATED_TYPES.has(normalizedType)) {
+        return false;
+      }
+      if (historyScope === "automated" && !AUTOMATED_TYPES.has(normalizedType)) {
+        return false;
+      }
+      if (!query) return true;
+      return (
         n.title.toLowerCase().includes(query) ||
         n.message.toLowerCase().includes(query) ||
         (n.type && n.type.toLowerCase().includes(query))
-    );
-  }, [notifications, searchQuery]);
+      );
+    });
+  }, [notifications, searchQuery, historyScope]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
@@ -353,7 +385,7 @@ export default function NotificationsClient({
               >
                 <option value="">Select Target Course...</option>
                 {courses.map((c) => (
-                  <option key={c.id} value={c.title}>
+                  <option key={c.id} value={c.id}>
                     {c.title}
                   </option>
                 ))}
@@ -413,18 +445,40 @@ export default function NotificationsClient({
           </div>
 
           {notifications.length > 0 && (
-            <div className="relative w-full sm:w-56">
-              <Search
-                size={13}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-              />
-              <input
-                type="text"
-                placeholder="Search history..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs transition-colors"
-              />
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="inline-flex items-center p-0.5 bg-slate-100 dark:bg-slate-800 rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-[11px] font-semibold">
+                {[
+                  { id: "all", label: "All" },
+                  { id: "broadcasts", label: "Broadcasts" },
+                  { id: "automated", label: "System" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setHistoryScope(tab.id as "all" | "broadcasts" | "automated")}
+                    className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                      historyScope === tab.id
+                        ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs"
+                        : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative flex-1 sm:w-52">
+                <Search
+                  size={13}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Search history..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500 shadow-2xs transition-colors"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -469,11 +523,17 @@ export default function NotificationsClient({
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${typeConfig.activeBadge}`}
                       >
                         <Icon size={10} />
-                        {typeConfig.label}
+                        {NOTIFICATION_TYPES.some((t) => t.value === notif.type)
+                          ? typeConfig.label
+                          : String(notif.type || "Info").replace(/_/g, " ")}
                       </span>
 
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                        Target: {notif.target_type || "All"}
+                        {AUTOMATED_TYPES.has(String(notif.type || "").toLowerCase())
+                          ? "Auto System Alert"
+                          : notif.target_value
+                            ? `Target: ${notif.target_type || "Group"} · ${notif.target_value}`
+                            : `Target: ${notif.target_type || "All"}`}
                       </span>
                     </div>
 

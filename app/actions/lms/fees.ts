@@ -144,7 +144,7 @@ export async function recordPayment(data: {
         notifyAdmins({
           title: "New Fee Payment Received 💰",
           body: `₹${data.amount} payment received from ${studentName} (${data.payment_mode}).`,
-          url: "/admin/fees",
+          url: "/fees",
           type: "fee_payment"
         }).catch(err => {
           console.error("Failed to send fee notification to admins:", err);

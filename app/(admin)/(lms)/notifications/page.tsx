@@ -6,21 +6,41 @@ export const unstable_instant = false;
 export default async function AdminNotificationsPage() {
   const supabase = await createServerSupabaseClient();
 
-  // 1. Fetch Notification History with Read Counts
-  const { data: notifications } = await supabase
-    .from("notifications")
-    .select(`
-      *,
-      user_notifications(is_read)
-    `)
-    .order("created_at", { ascending: false });
+  // 1. Fetch Notification History with Read Counts + delivery target metadata (bounded to recent 100 entries)
+  const [{ data: notifications }, { data: historyRows }] = await Promise.all([
+    supabase
+      .from("notifications")
+      .select(`
+        *,
+        user_notifications(is_read)
+      `)
+      .order("created_at", { ascending: false })
+      .limit(100),
+    supabase
+      .from("notification_history")
+      .select("id, title, message, target_type, target_value, created_at")
+      .order("created_at", { ascending: false })
+      .limit(150),
+  ]);
 
   const formattedNotifications =
-    notifications?.map((n: any) => ({
-      ...n,
-      total_delivered: n.user_notifications?.length || 0,
-      read_count: n.user_notifications?.filter((un: any) => un.is_read).length || 0,
-    })) || [];
+    notifications?.map((n: any) => {
+      const nMs = new Date(n.created_at).getTime();
+      const matchedHistory = (historyRows || []).find((h: any) => {
+        if (h.id === n.id) return true;
+        if (h.title !== n.title || h.message !== n.message) return false;
+        const hMs = new Date(h.created_at).getTime();
+        return !Number.isNaN(nMs) && !Number.isNaN(hMs) && Math.abs(hMs - nMs) <= 20_000;
+      });
+
+      return {
+        ...n,
+        target_type: matchedHistory?.target_type || n.target_type,
+        target_value: matchedHistory?.target_value || n.target_value,
+        total_delivered: n.user_notifications?.length || 0,
+        read_count: n.user_notifications?.filter((un: any) => un.is_read).length || 0,
+      };
+    }) || [];
 
   // 2. Fetch unique batches from students
   const { data: studentsList } = await supabase

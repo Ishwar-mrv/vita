@@ -1,6 +1,89 @@
 "use server";
 
 import { requireAdmin } from "@/lib/require-admin";
+import { notifyStudents } from "@/lib/notify";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+
+type AttendanceStatusType = "present" | "late" | "absent";
+
+function formatShortDateLabel(dateStr: string): string {
+  try {
+    const d = new Date(`${dateStr}T00:00:00`);
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    }
+  } catch {}
+  return dateStr;
+}
+
+async function dispatchAttendanceAlerts(
+  items: Array<{ student_id: string; course_id: string; date: string; status: AttendanceStatusType }>
+) {
+  if (!items || items.length === 0) return;
+
+  try {
+    const courseIds = Array.from(new Set(items.map((i) => i.course_id).filter(Boolean)));
+    const { data: coursesData } = courseIds.length
+      ? await supabaseAdmin.from("courses").select("id, title").in("id", courseIds)
+      : { data: [] };
+
+    const courseMap = new Map<string, string>();
+    (coursesData || []).forEach((c: { id: string; title: string }) => {
+      if (c.id) courseMap.set(c.id, c.title);
+    });
+
+    // Group recipients by (course_id | date | status) to avoid duplicate master notification rows
+    const groups = new Map<
+      string,
+      { courseId: string; date: string; status: AttendanceStatusType; studentIds: string[] }
+    >();
+
+    for (const item of items) {
+      const key = `${item.course_id}|${item.date}|${item.status}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.studentIds.push(item.student_id);
+      } else {
+        groups.set(key, {
+          courseId: item.course_id,
+          date: item.date,
+          status: item.status,
+          studentIds: [item.student_id],
+        });
+      }
+    }
+
+    await Promise.allSettled(
+      Array.from(groups.values()).map((group) => {
+        const courseTitle = courseMap.get(group.courseId) || "Class";
+        const dateLabel = formatShortDateLabel(group.date);
+
+        let title = "Attendance Updated";
+        let body = `${courseTitle} (${dateLabel}) attendance update hui hai.`;
+
+        if (group.status === "present") {
+          title = "Attendance: Present ✅";
+          body = `${courseTitle} (${dateLabel}) me aapki attendance Present mark hui hai.`;
+        } else if (group.status === "late") {
+          title = "Attendance: Late ⏰";
+          body = `${courseTitle} (${dateLabel}) me aapki entry Late mark hui hai.`;
+        } else if (group.status === "absent") {
+          title = "Attendance: Absent ❌";
+          body = `${courseTitle} (${dateLabel}) me aapko Absent mark kiya gaya hai.`;
+        }
+
+        return notifyStudents(group.studentIds, {
+          title,
+          body: body.slice(0, 120),
+          url: "/attendance",
+          type: "attendance",
+        });
+      })
+    );
+  } catch (err) {
+    console.error("[attendance] Failed to dispatch status notifications:", err);
+  }
+}
 
 /**
  * Initializes daily attendance records (as 'absent' by default) for all active 
@@ -32,10 +115,18 @@ export async function updateAttendanceCell(data: {
   student_id: string;
   course_id: string;
   date: string;
-  status: "present" | "late" | "absent";
+  status: AttendanceStatusType;
 }) {
   try {
     const { supabase, user } = await requireAdmin();
+
+    const { data: existingCell } = await supabase
+      .from("attendance")
+      .select("status")
+      .eq("student_id", data.student_id)
+      .eq("course_id", data.course_id)
+      .eq("date", data.date)
+      .maybeSingle();
 
     const checkInTime =
       data.status === "present" || data.status === "late"
@@ -59,9 +150,88 @@ export async function updateAttendanceCell(data: {
       return { error: "Attendance cell update nahi ho payi. Dobara koshish karein." };
     }
 
+    if (!existingCell || existingCell.status !== data.status) {
+      await dispatchAttendanceAlerts([
+        {
+          student_id: data.student_id,
+          course_id: data.course_id,
+          date: data.date,
+          status: data.status,
+        },
+      ]);
+    }
+
     return { success: true };
   } catch (err: unknown) {
     console.error("Exception in updateAttendanceCell:", err);
+    return {
+      error: err instanceof Error ? err.message : "Unauthorized",
+    };
+  }
+}
+
+/**
+ * Saves bulk attendance for a course & date and notifies students whose status changed.
+ */
+export async function saveCourseAttendanceBatch(data: {
+  course_id: string;
+  date: string;
+  entries: Array<{ student_id: string; status: AttendanceStatusType }>;
+}) {
+  try {
+    const { supabase, user } = await requireAdmin();
+    if (!data.course_id || !data.date || !Array.isArray(data.entries)) {
+      return { error: "Invalid attendance payload." };
+    }
+
+    const { data: existingRows } = await supabase
+      .from("attendance")
+      .select("student_id, status")
+      .eq("course_id", data.course_id)
+      .eq("date", data.date);
+
+    const prevMap = new Map<string, string>();
+    (existingRows || []).forEach((r: { student_id: string; status: string }) => {
+      prevMap.set(r.student_id, r.status);
+    });
+
+    const nowIso = new Date().toISOString();
+    const records = data.entries.map((entry) => ({
+      student_id: entry.student_id,
+      course_id: data.course_id,
+      date: data.date,
+      status: entry.status,
+      marked_by: user.id,
+      check_in_time: entry.status === "present" || entry.status === "late" ? nowIso : null,
+    }));
+
+    if (records.length > 0) {
+      const { error } = await supabase
+        .from("attendance")
+        .upsert(records, { onConflict: "student_id,course_id,date" });
+
+      if (error) {
+        console.error("Error in saveCourseAttendanceBatch:", error);
+        return { error: "Failed to save attendance records." };
+      }
+
+      const changedAlerts = data.entries
+        .filter((entry) => prevMap.get(entry.student_id) !== entry.status)
+        .map((entry) => ({
+          student_id: entry.student_id,
+          course_id: data.course_id,
+          date: data.date,
+          status: entry.status,
+        }));
+
+      if (changedAlerts.length > 0) {
+        await dispatchAttendanceAlerts(changedAlerts);
+      }
+    }
+
+    return { success: true };
+  } catch (err: unknown) {
+    console.error("Exception in saveCourseAttendanceBatch:", err);
     return {
       error: err instanceof Error ? err.message : "Unauthorized",
     };
@@ -256,6 +426,15 @@ export async function checkInStudents(items: CheckInItem[]): Promise<
       console.error("Error in checkInStudents upsert:", upsertError);
       return { success: false, error: "Database mein attendance save nahi ho payi." };
     }
+
+    await dispatchAttendanceAlerts(
+      itemsToUpsert.map((item) => ({
+        student_id: item.student_id,
+        course_id: item.course_id,
+        date: item.date,
+        status: "present" as const,
+      }))
+    );
 
     return { success: true, count: records.length };
   } catch (err: unknown) {

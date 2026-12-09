@@ -28,7 +28,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { initializeDailyAttendance } from "@/app/actions/lms/attendance";
+import { initializeDailyAttendance, saveCourseAttendanceBatch } from "@/app/actions/lms/attendance";
 import WebcamScanner from "./WebcamScanner";
 import AttendanceMonthlySheet from "./AttendanceMonthlySheet";
 
@@ -219,18 +219,18 @@ export default function AttendanceClient({
   const saveAttendance = async () => {
     setSaving(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      const records = Object.entries(attendance).map(([studentId, status]) => ({
+      const entries = Object.entries(attendance).map(([studentId, status]) => ({
         student_id: studentId,
-        course_id: selectedCourse,
-        date: selectedDate,
-        status: status,
-        marked_by: user?.id,
+        status,
       }));
 
-      await supabase.from("attendance").delete().eq("course_id", selectedCourse).eq("date", selectedDate);
-      const { error } = await supabase.from("attendance").insert(records);
-      if (error) throw error;
+      const res = await saveCourseAttendanceBatch({
+        course_id: selectedCourse,
+        date: selectedDate,
+        entries,
+      });
+
+      if (res?.error) throw new Error(res.error);
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);

@@ -85,7 +85,8 @@ export async function submitAdmission(formData: AdmissionFormData) {
       await notifyAdmins({
         title: "Nayi Admission 📋",
         body: `Nayi Admission: ${name.trim()}${courseLabel}`,
-        url: "/admin/admissions",
+        url: "/admissions",
+        type: "admission",
       });
     } catch (notifErr) {
       console.error("[submitAdmission] Failed to notify admins:", notifErr);
