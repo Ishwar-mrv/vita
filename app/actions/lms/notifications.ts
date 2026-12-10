@@ -138,6 +138,7 @@ export async function sendNotification(data: {
             title,
             body: message,
             url: data.url || "/notifications",
+            type: data.type || "info",
           })
         )
       );
@@ -243,6 +244,7 @@ export async function notifySelectedStudents(data: {
           title,
           body: message,
           url: data.url || "/notifications",
+          type: data.type || "info",
         })
       )
     );

@@ -25,21 +25,32 @@ function keysMatch(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
 
 export function useAdminPushNotifications(adminId: string | null) {
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
-  const [permission, setPermission] = useState<NotificationPermission>(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      return window.Notification.permission;
-    }
-    return "default";
-  });
+  const [permission, setPermission] = useState<NotificationPermission>("default");
+  const [hasChecked, setHasChecked] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
 
-  const registerAndSubscribe = useCallback(async (): Promise<boolean> => {
-    if (process.env.NODE_ENV === "development") return false;
-    if (!adminId || !vapidPublicKey || typeof window === "undefined") return false;
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+  const registerAndSubscribe = useCallback(async (showDevWarning = false): Promise<boolean> => {
+    if (process.env.NODE_ENV === "development") {
+      if (showDevWarning) {
+        setPushError("Admin push alerts activate in production builds.");
+      }
+      return false;
+    }
+    if (!adminId || !vapidPublicKey || typeof window === "undefined") {
+      if (showDevWarning && !vapidPublicKey) {
+        setPushError("NEXT_PUBLIC_VAPID_PUBLIC_KEY is missing in environment configuration.");
+      }
+      return false;
+    }
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      if (showDevWarning) setPushError("Browser does not support push notifications.");
+      return false;
+    }
 
     setIsLoading(true);
+    setPushError(null);
     try {
       const registration = await navigator.serviceWorker.register("/sw.js", {
         scope: "/",
@@ -73,9 +84,25 @@ export function useAdminPushNotifications(adminId: string | null) {
         body: JSON.stringify({ subscription: sub.toJSON() }),
       });
 
-      setIsSubscribed(res.ok);
-      return res.ok;
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        const msg =
+          typeof errData?.error === "string" && errData.error.trim()
+            ? errData.error
+            : "Failed to save admin push subscription.";
+        setPushError(msg);
+        setIsSubscribed(false);
+        return false;
+      }
+
+      setIsSubscribed(true);
+      return true;
     } catch (error) {
+      const msg =
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to subscribe to push notifications.";
+      setPushError(msg);
       console.error("[admin-push] Failed to subscribe:", error);
       return false;
     } finally {
@@ -87,14 +114,19 @@ export function useAdminPushNotifications(adminId: string | null) {
     if (typeof window === "undefined" || !("Notification" in window)) return false;
 
     setIsLoading(true);
+    setPushError(null);
     try {
       const result = await window.Notification.requestPermission();
       setPermission(result);
       if (result === "granted") {
-        return await registerAndSubscribe();
+        return await registerAndSubscribe(true);
+      }
+      if (result === "denied") {
+        setPushError("Browser blocked notification permission.");
       }
       return false;
     } catch (error) {
+      setPushError(error instanceof Error ? error.message : "Permission request failed.");
       console.error("[admin-push] Permission request failed:", error);
       return false;
     } finally {
@@ -105,6 +137,7 @@ export function useAdminPushNotifications(adminId: string | null) {
   const unsubscribe = useCallback(async (): Promise<void> => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
     setIsLoading(true);
+    setPushError(null);
     try {
       const reg = await navigator.serviceWorker.getRegistration("/");
       const sub = await reg?.pushManager?.getSubscription();
@@ -130,9 +163,18 @@ export function useAdminPushNotifications(adminId: string | null) {
 
     const sync = async () => {
       const perm = window.Notification.permission;
-      if (!cancelled) setPermission(perm);
+      let existingSub: PushSubscription | null = null;
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/").catch(() => undefined);
+        existingSub = (await reg?.pushManager?.getSubscription().catch(() => null)) ?? null;
+      }
+      if (!cancelled) {
+        setPermission(perm);
+        setIsSubscribed(Boolean(existingSub));
+        setHasChecked(true);
+      }
       if (perm === "granted") {
-        await registerAndSubscribe();
+        await registerAndSubscribe(false);
       }
     };
 
@@ -144,8 +186,10 @@ export function useAdminPushNotifications(adminId: string | null) {
 
   return {
     permission,
+    hasChecked,
     isSubscribed,
     isLoading,
+    error: pushError,
     hasVapidKey: Boolean(vapidPublicKey),
     requestPermission,
     unsubscribe,

@@ -325,6 +325,8 @@ self.addEventListener('push', (event) => {
     title: 'Vision IT Institute',
     body: 'New update from institute administration.',
     url: '/dashboard',
+    type: 'info',
+    tag: undefined,
     icon: '/icons/icon-192x192.png',
     badge: '/icons/badge-72x72.png',
   };
@@ -347,8 +349,10 @@ self.addEventListener('push', (event) => {
     body: payload.body || 'New update from institute administration.',
     icon: payload.icon || '/icons/icon-192x192.png',
     badge: payload.badge || '/icons/badge-72x72.png',
+    ...(payload.tag ? { tag: payload.tag, renotify: true } : {}),
     data: {
       url: payload.url || '/dashboard',
+      type: payload.type || 'info',
     },
     vibrate: [150, 50, 150],
     actions: [

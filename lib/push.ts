@@ -19,7 +19,7 @@ if (publicKey && privateKey) {
 
 export async function sendPushNotification(
   userId: string,
-  payload: { title: string; body: string; url?: string }
+  payload: { title: string; body: string; url?: string; type?: string; tag?: string }
 ) {
   if (!publicKey || !privateKey) {
     console.warn("VAPID keys not configured, skipping push notification.");
@@ -28,15 +28,20 @@ export async function sendPushNotification(
 
   const { data: subscriptions, error } = await supabaseAdmin
     .from("push_subscriptions")
-    .select("subscription")
+    .select("id, subscription")
     .eq("user_id", userId);
 
-  if (error || !subscriptions || subscriptions.length === 0) {
+  if (error) {
+    console.warn("[push] Failed to load subscriptions for user:", userId, error.message);
+    return { success: false, error: error.message };
+  }
+
+  if (!subscriptions || subscriptions.length === 0) {
     return { success: false, error: "No subscriptions found" };
   }
 
   const results = await Promise.all(
-    subscriptions.map(async (sub: { subscription: webpush.PushSubscription }) => {
+    subscriptions.map(async (sub: { id?: string; subscription: webpush.PushSubscription }) => {
       try {
         await webpush.sendNotification(
           sub.subscription,
@@ -44,13 +49,24 @@ export async function sendPushNotification(
         );
         return { success: true };
       } catch (err: unknown) {
-        const webpushErr = err as { statusCode?: number; message?: string };
+        const webpushErr = err as { statusCode?: number; message?: string; body?: string };
+        console.warn(
+          `[push] Send failed (user=${userId}, status=${webpushErr.statusCode ?? "unknown"}):`,
+          webpushErr.body || webpushErr.message
+        );
         if (webpushErr.statusCode === 410 || webpushErr.statusCode === 404) {
-          // Subscription has expired or is no longer valid, delete it via supabaseAdmin
-          await supabaseAdmin
-            .from("push_subscriptions")
-            .delete()
-            .match({ user_id: userId, subscription: sub.subscription });
+          if (sub.id) {
+            await supabaseAdmin
+              .from("push_subscriptions")
+              .delete()
+              .eq("id", sub.id)
+              .eq("user_id", userId);
+          } else {
+            await supabaseAdmin
+              .from("push_subscriptions")
+              .delete()
+              .match({ user_id: userId, subscription: sub.subscription });
+          }
         }
         return { success: false, error: webpushErr.message || "Failed to send notification" };
       }

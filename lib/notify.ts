@@ -223,6 +223,7 @@ async function dispatchNotifications(
           title: payload.title,
           body: payload.body,
           url: payload.url,
+          type: payload.type,
         });
       } catch (pushErr) {
         console.error(`[notify] Push delivery failed for user ${userId}:`, pushErr);

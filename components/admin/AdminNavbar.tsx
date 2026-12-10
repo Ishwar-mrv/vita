@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -33,6 +33,7 @@ import {
   markAdminInboxRead,
 } from "@/app/actions/lms/notifications";
 import { useAdminPushNotifications } from "@/hooks/useAdminPushNotifications";
+import { AdminFloatingNotifications } from "@/components/admin/AdminFloatingNotifications";
 
 function resolveAdminNotificationHref(type?: string): string {
   switch (String(type || "").toLowerCase()) {
@@ -173,8 +174,10 @@ export default function AdminNavbar({
 
   const {
     permission: pushPermission,
+    hasChecked: pushHasChecked,
     isSubscribed: isPushSubscribed,
     isLoading: isPushBusy,
+    error: pushError,
     hasVapidKey,
     requestPermission: requestPushPermission,
     unsubscribe: unsubscribePush,
@@ -210,6 +213,12 @@ export default function AdminNavbar({
     if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", handleSwMessage);
     }
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        refreshInbox();
+      }
+    }, 30_000);
 
     async function loadData() {
       try {
@@ -269,6 +278,7 @@ export default function AdminNavbar({
 
     return () => {
       isMounted = false;
+      window.clearInterval(pollInterval);
       if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
         navigator.serviceWorker.removeEventListener("message", handleSwMessage);
       }
@@ -424,8 +434,17 @@ export default function AdminNavbar({
     return formatDisplayName(profileData.name);
   }, [profileData.name]);
 
+  const handleMarkOneRead = useCallback(async (id: string) => {
+    setRecentNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+    );
+    setUnreadCount((c) => Math.max(0, c - 1));
+    await markAdminInboxRead(id);
+  }, []);
+
   return (
-    <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800/80 sticky top-0 z-30 flex items-center justify-between px-4 lg:px-8 transition-colors duration-200 relative">
+    <>
+      <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800/80 sticky top-0 z-30 flex items-center justify-between px-4 lg:px-8 transition-colors duration-200 relative">
       {/* Left side: Hamburger button + Clean prominent page title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -674,6 +693,11 @@ export default function AdminNavbar({
               </div>
 
               <div className="p-2.5 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                {pushError && (
+                  <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 px-1">
+                    {pushError}
+                  </p>
+                )}
                 {hasVapidKey && (
                   <button
                     type="button"
@@ -898,5 +922,19 @@ export default function AdminNavbar({
         </div>
       )}
     </header>
+      <AdminFloatingNotifications
+        adminUserId={adminUserId}
+        inboxItems={recentNotifications}
+        pushPermission={pushPermission}
+        pushHasChecked={pushHasChecked}
+        isPushSubscribed={isPushSubscribed}
+        isPushBusy={isPushBusy}
+        hasVapidKey={hasVapidKey}
+        pushError={pushError}
+        onEnablePush={requestPushPermission}
+        onMarkRead={handleMarkOneRead}
+        resolveHref={resolveAdminNotificationHref}
+      />
+    </>
   );
 }
