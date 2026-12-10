@@ -75,7 +75,12 @@ export async function sendPushNotification(
           `[push] Send failed (user=${userId}, status=${webpushErr.statusCode ?? "unknown"}):`,
           detail
         );
-        if (webpushErr.statusCode === 410 || webpushErr.statusCode === 404) {
+        if (
+          webpushErr.statusCode === 410 ||
+          webpushErr.statusCode === 404 ||
+          webpushErr.statusCode === 403 ||
+          webpushErr.statusCode === 401
+        ) {
           if (sub.id) {
             await supabaseAdmin
               .from("push_subscriptions")
@@ -105,7 +110,7 @@ export async function sendPushNotification(
     success: deliveredCount > 0,
     deliveredCount,
     failedCount,
-    error: sampleError,
+    error: deliveredCount > 0 ? undefined : sampleError,
     results,
   };
 }
