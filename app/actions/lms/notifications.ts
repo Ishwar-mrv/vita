@@ -132,7 +132,11 @@ export async function sendNotification(data: {
       }
 
       // 5. Send Push Notifications in parallel without aborting batch on single failure
-      await Promise.allSettled(
+      let pushDelivered = 0;
+      let pushFailed = 0;
+      let pushSampleError: string | undefined;
+
+      const pushResults = await Promise.allSettled(
         students.map((s) =>
           sendPushNotification(s.id, {
             title,
@@ -142,10 +146,38 @@ export async function sendNotification(data: {
           })
         )
       );
+
+      for (const r of pushResults) {
+        if (r.status === "fulfilled") {
+          pushDelivered += r.value.deliveredCount || 0;
+          pushFailed += r.value.failedCount || 0;
+          if (
+            !pushSampleError &&
+            r.value.error &&
+            r.value.error !== "No subscriptions found"
+          ) {
+            pushSampleError = r.value.error;
+          }
+        }
+      }
+
+      revalidatePath("/notifications");
+      return {
+        success: true,
+        count: students.length,
+        pushDelivered,
+        pushFailed,
+        pushSampleError,
+      };
     }
 
     revalidatePath("/notifications");
-    return { success: true, count: students.length };
+    return {
+      success: true,
+      count: students.length,
+      pushDelivered: 0,
+      pushFailed: 0,
+    };
   } catch (err: unknown) {
     console.error("sendNotification error:", err);
     return { error: err instanceof Error ? err.message : "Unauthorized" };
@@ -238,7 +270,11 @@ export async function notifySelectedStudents(data: {
       sent_count: eligibleIds.length,
     });
 
-    await Promise.allSettled(
+    let pushDelivered = 0;
+    let pushFailed = 0;
+    let pushSampleError: string | undefined;
+
+    const pushResults = await Promise.allSettled(
       eligibleIds.map((studentId) =>
         sendPushNotification(studentId, {
           title,
@@ -249,8 +285,28 @@ export async function notifySelectedStudents(data: {
       )
     );
 
+    for (const r of pushResults) {
+      if (r.status === "fulfilled") {
+        pushDelivered += r.value.deliveredCount || 0;
+        pushFailed += r.value.failedCount || 0;
+        if (
+          !pushSampleError &&
+          r.value.error &&
+          r.value.error !== "No subscriptions found"
+        ) {
+          pushSampleError = r.value.error;
+        }
+      }
+    }
+
     revalidatePath("/notifications");
-    return { success: true, count: eligibleIds.length };
+    return {
+      success: true,
+      count: eligibleIds.length,
+      pushDelivered,
+      pushFailed,
+      pushSampleError,
+    };
   } catch (err: unknown) {
     console.error("notifySelectedStudents error:", err);
     return { error: err instanceof Error ? err.message : "Unauthorized" };

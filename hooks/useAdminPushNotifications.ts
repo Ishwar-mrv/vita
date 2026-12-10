@@ -24,7 +24,9 @@ function keysMatch(a: ArrayBuffer | null | undefined, b: Uint8Array): boolean {
 }
 
 export function useAdminPushNotifications(adminId: string | null) {
-  const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "";
+  const vapidPublicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "")
+    .trim()
+    .replace(/^["']|["']$/g, "");
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [hasChecked, setHasChecked] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
@@ -59,8 +61,13 @@ export function useAdminPushNotifications(adminId: string | null) {
 
       const expectedKey = urlBase64ToUint8Array(vapidPublicKey);
       let sub = await registration.pushManager.getSubscription();
+      const storedKey = localStorage.getItem(`vision_admin_push_vapid_key_${adminId}`);
+      const keyMismatch =
+        (sub?.options?.applicationServerKey &&
+          !keysMatch(sub.options.applicationServerKey, expectedKey)) ||
+        (Boolean(sub) && storedKey !== null && storedKey !== vapidPublicKey);
 
-      if (sub && sub.options?.applicationServerKey && !keysMatch(sub.options.applicationServerKey, expectedKey)) {
+      if (sub && keyMismatch) {
         const staleEndpoint = sub.endpoint;
         await sub.unsubscribe().catch(() => {});
         await fetch(
@@ -95,6 +102,9 @@ export function useAdminPushNotifications(adminId: string | null) {
         return false;
       }
 
+      try {
+        localStorage.setItem(`vision_admin_push_vapid_key_${adminId}`, vapidPublicKey);
+      } catch {}
       setIsSubscribed(true);
       return true;
     } catch (error) {
@@ -184,6 +194,53 @@ export function useAdminPushNotifications(adminId: string | null) {
     };
   }, [adminId, registerAndSubscribe]);
 
+  const sendTestPush = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      return { ok: false, message: "Browser does not support notifications." };
+    }
+    if (window.Notification.permission !== "granted") {
+      const ok = await requestPermission();
+      if (!ok) {
+        return { ok: false, message: "Allow notification permission first." };
+      }
+    } else {
+      await registerAndSubscribe(true);
+    }
+
+    try {
+      const res = await fetch("/api/notifications/push?action=test", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        return {
+          ok: true,
+          message: `Test push sent (${data.deliveredCount || 1} device). Check OS notification bar!`,
+        };
+      }
+      const diagRes = await fetch("/api/notifications/push", {
+        credentials: "same-origin",
+      }).catch(() => null);
+      const diag = diagRes?.ok ? await diagRes.json().catch(() => ({})) : {};
+      if (diag.hasServiceRoleKey === false) {
+        return {
+          ok: false,
+          message: "Server SUPABASE_SERVICE_ROLE_KEY is missing/invalid.",
+        };
+      }
+      if (diag.hasVapidPrivateKey === false) {
+        return {
+          ok: false,
+          message: "Server VAPID_PRIVATE_KEY is missing.",
+        };
+      }
+      return { ok: false, message: data.error || "Test push failed." };
+    } catch {
+      return { ok: false, message: "Network error sending test push." };
+    }
+  }, [registerAndSubscribe, requestPermission]);
+
   return {
     permission,
     hasChecked,
@@ -193,5 +250,6 @@ export function useAdminPushNotifications(adminId: string | null) {
     hasVapidKey: Boolean(vapidPublicKey),
     requestPermission,
     unsubscribe,
+    sendTestPush,
   };
 }

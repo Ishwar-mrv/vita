@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/require-admin";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { sendPushNotification } from "@/lib/push";
 
 interface StoredPushPayload {
   endpoint: string;
@@ -90,9 +91,49 @@ async function saveAdminPushSubscription(
   return { errorMessage: null };
 }
 
+export async function GET() {
+  try {
+    const { user } = await requireAdmin();
+    const { count } = await supabaseAdmin
+      .from("push_subscriptions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id);
+
+    const publicKey = (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "").trim();
+    const privateKey = (process.env.VAPID_PRIVATE_KEY || "").trim();
+    const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+
+    return NextResponse.json({
+      serverSubscriptionCount: count || 0,
+      hasVapidPublicKey: Boolean(publicKey),
+      hasVapidPrivateKey: Boolean(privateKey),
+      hasServiceRoleKey: Boolean(serviceKey && !serviceKey.startsWith("sb_publishable_")),
+    });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Unauthorized";
+    return NextResponse.json({ error: msg }, { status: 401 });
+  }
+}
+
 export async function POST(request: Request) {
   try {
     const { user } = await requireAdmin();
+    const { searchParams } = new URL(request.url);
+    const action = searchParams.get("action")?.trim();
+
+    if (action === "test") {
+      const result = await sendPushNotification(user.id, {
+        title: "Vision Admin Test Alert 🔔",
+        body: "OS notification bar push alerts active hain!",
+        url: "/notifications",
+        type: "info",
+        tag: `admin-test-${Date.now()}`,
+      });
+      return NextResponse.json(result, {
+        status: result.success ? 200 : 422,
+      });
+    }
+
     const body = await request.json().catch(() => ({}));
     const { subscription } = body as { subscription?: unknown };
 

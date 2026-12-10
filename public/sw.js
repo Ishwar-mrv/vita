@@ -361,9 +361,19 @@ self.addEventListener('push', (event) => {
     ],
   };
 
+  const showOsNotification = self.registration
+    .showNotification(payload.title || 'Vision IT Institute', notificationOptions)
+    .catch(() =>
+      self.registration.showNotification(payload.title || 'Vision IT Institute', {
+        body: notificationOptions.body,
+        icon: '/icons/icon-192x192.png',
+        data: notificationOptions.data,
+      })
+    );
+
   event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(payload.title || 'Vision IT Institute', notificationOptions),
+    Promise.allSettled([
+      showOsNotification,
       self.clients
         .matchAll({ type: 'window', includeUncontrolled: true })
         .then((clientList) => {

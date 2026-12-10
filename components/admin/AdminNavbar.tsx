@@ -171,6 +171,11 @@ export default function AdminNavbar({
   const [unreadCount, setUnreadCount] = useState(0);
   const [adminUserId, setAdminUserId] = useState<string | null>(null);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const [testPushFeedback, setTestPushFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+  const [isTestingPush, setIsTestingPush] = useState(false);
 
   const {
     permission: pushPermission,
@@ -181,6 +186,7 @@ export default function AdminNavbar({
     hasVapidKey,
     requestPermission: requestPushPermission,
     unsubscribe: unsubscribePush,
+    sendTestPush,
   } = useAdminPushNotifications(adminUserId);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -698,36 +704,69 @@ export default function AdminNavbar({
                     {pushError}
                   </p>
                 )}
-                {hasVapidKey && (
-                  <button
-                    type="button"
-                    disabled={isPushBusy}
-                    onClick={async () => {
-                      if (pushPermission === "granted" && isPushSubscribed) {
-                        await unsubscribePush();
-                      } else {
-                        await requestPushPermission();
-                      }
-                    }}
-                    className={`w-full py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
-                      pushPermission === "granted" && isPushSubscribed
-                        ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60"
-                        : pushPermission === "denied"
-                          ? "bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/40"
-                          : "bg-blue-600 hover:bg-blue-700 text-white"
+                {testPushFeedback && (
+                  <p
+                    className={`text-[11px] font-medium px-1 ${
+                      testPushFeedback.ok
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
                     }`}
                   >
-                    <BellRing size={12} />
-                    <span>
-                      {isPushBusy
-                        ? "Updating Push..."
-                        : pushPermission === "granted" && isPushSubscribed
-                          ? "Push Alerts Active (Click to Pause)"
+                    {testPushFeedback.message}
+                  </p>
+                )}
+                {hasVapidKey && (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={isPushBusy}
+                      onClick={async () => {
+                        setTestPushFeedback(null);
+                        if (pushPermission === "granted" && isPushSubscribed) {
+                          await unsubscribePush();
+                        } else {
+                          await requestPushPermission();
+                        }
+                      }}
+                      className={`w-full py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                        pushPermission === "granted" && isPushSubscribed
+                          ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60"
                           : pushPermission === "denied"
-                            ? "Push Blocked in Browser Settings"
-                            : "Enable Admin Push Alerts"}
-                    </span>
-                  </button>
+                            ? "bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-800/40"
+                            : "bg-blue-600 hover:bg-blue-700 text-white"
+                      }`}
+                    >
+                      <BellRing size={12} />
+                      <span>
+                        {isPushBusy
+                          ? "Updating Push..."
+                          : pushPermission === "granted" && isPushSubscribed
+                            ? "Push Alerts Active (Click to Pause)"
+                            : pushPermission === "denied"
+                              ? "Push Blocked in Browser Settings"
+                              : "Enable Admin Push Alerts"}
+                      </span>
+                    </button>
+                    {pushPermission === "granted" && isPushSubscribed && (
+                      <button
+                        type="button"
+                        disabled={isTestingPush}
+                        onClick={async () => {
+                          setIsTestingPush(true);
+                          setTestPushFeedback(null);
+                          try {
+                            const res = await sendTestPush();
+                            setTestPushFeedback(res);
+                          } finally {
+                            setIsTestingPush(false);
+                          }
+                        }}
+                        className="w-full py-1 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 border border-blue-200/70 dark:border-blue-800/50 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {isTestingPush ? "Sending Test Push..." : "Send Test OS Push"}
+                      </button>
+                    )}
+                  </div>
                 )}
                 <Link
                   href="/notifications"

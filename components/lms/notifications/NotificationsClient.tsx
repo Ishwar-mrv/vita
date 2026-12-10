@@ -161,9 +161,15 @@ export default function NotificationsClient({
       });
 
       if (result.success) {
+        const pushCount = result.pushDelivered || 0;
+        const pushNote = result.pushSampleError
+          ? ` (OS Push error: ${result.pushSampleError})`
+          : pushCount > 0
+            ? ` (OS Push delivered to ${pushCount} device${pushCount === 1 ? "" : "s"})`
+            : " (In-app delivered; 0 student devices subscribed for OS Push yet)";
         setFeedback({
-          type: "success",
-          message: `Announcement broadcast successfully to ${result.count || 0} students!`,
+          type: result.pushSampleError ? "error" : "success",
+          message: `Announcement sent to ${result.count || 0} students${pushNote}.`,
         });
         setFormData({
           title: "",
