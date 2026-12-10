@@ -171,11 +171,6 @@ export default function AdminNavbar({
   const [unreadCount, setUnreadCount] = useState(0);
   const [adminUserId, setAdminUserId] = useState<string | null>(null);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
-  const [testPushFeedback, setTestPushFeedback] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-  const [isTestingPush, setIsTestingPush] = useState(false);
 
   const {
     permission: pushPermission,
@@ -186,7 +181,6 @@ export default function AdminNavbar({
     hasVapidKey,
     requestPermission: requestPushPermission,
     unsubscribe: unsubscribePush,
-    sendTestPush,
   } = useAdminPushNotifications(adminUserId);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -603,7 +597,7 @@ export default function AdminNavbar({
           </button>
 
           {isNotificationsOpen && (
-            <div className="absolute right-0 top-full mt-2 w-[calc(100vw-2rem)] max-w-sm sm:w-80 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
+            <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-80 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
               <div className="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -704,24 +698,12 @@ export default function AdminNavbar({
                     {pushError}
                   </p>
                 )}
-                {testPushFeedback && (
-                  <p
-                    className={`text-[11px] font-medium px-1 ${
-                      testPushFeedback.ok
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
-                    }`}
-                  >
-                    {testPushFeedback.message}
-                  </p>
-                )}
                 {hasVapidKey && (
                   <div className="space-y-1.5">
                     <button
                       type="button"
                       disabled={isPushBusy}
                       onClick={async () => {
-                        setTestPushFeedback(null);
                         if (pushPermission === "granted" && isPushSubscribed) {
                           await unsubscribePush();
                         } else {
@@ -747,25 +729,6 @@ export default function AdminNavbar({
                               : "Enable Admin Push Alerts"}
                       </span>
                     </button>
-                    {pushPermission === "granted" && isPushSubscribed && (
-                      <button
-                        type="button"
-                        disabled={isTestingPush}
-                        onClick={async () => {
-                          setIsTestingPush(true);
-                          setTestPushFeedback(null);
-                          try {
-                            const res = await sendTestPush();
-                            setTestPushFeedback(res);
-                          } finally {
-                            setIsTestingPush(false);
-                          }
-                        }}
-                        className="w-full py-1 rounded-lg text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/30 border border-blue-200/70 dark:border-blue-800/50 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        {isTestingPush ? "Sending Test Push..." : "Send Test OS Push"}
-                      </button>
-                    )}
                   </div>
                 )}
                 <Link

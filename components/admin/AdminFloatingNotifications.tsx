@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Bell, BellRing, Loader2, X } from "lucide-react";
+import { ArrowRight, Bell, BellRing, Loader2, Volume2, VolumeX, X } from "lucide-react";
+import {
+  isAdminNotificationSoundEnabled,
+  playAdminNotificationSound,
+  setAdminNotificationSoundEnabled,
+  unlockAdminNotificationSound,
+} from "@/lib/notification-sound";
 
 export interface AdminFloatingToast {
   localId: string;
@@ -60,6 +66,27 @@ function fingerprint(title: string, body: string) {
   return `${title.trim().toLowerCase()}|${body.trim().toLowerCase()}`;
 }
 
+function AdminToastCountdownBar({ durationMs }: { durationMs: number }) {
+  const [shrunk, setShrunk] = useState(false);
+
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => setShrunk(true));
+    return () => window.cancelAnimationFrame(id);
+  }, []);
+
+  return (
+    <div className="h-[3px] w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+      <div
+        className="h-full bg-blue-600 origin-left transition-all ease-linear"
+        style={{
+          width: shrunk ? "0%" : "100%",
+          transitionDuration: `${durationMs}ms`,
+        }}
+      />
+    </div>
+  );
+}
+
 export function AdminFloatingNotifications({
   adminUserId,
   inboxItems,
@@ -77,6 +104,7 @@ export function AdminFloatingNotifications({
   const [toasts, setToasts] = useState<AdminFloatingToast[]>([]);
   const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [promptError, setPromptError] = useState<string | null>(null);
+  const [soundOn, setSoundOn] = useState(true);
   const recentFingerprintsRef = useRef<Map<string, number>>(new Map());
   const timersRef = useRef<Map<string, number>>(new Map());
 
@@ -100,6 +128,7 @@ export function AdminFloatingNotifications({
       const localId = `${now}-${Math.random().toString(36).slice(2, 7)}`;
       const item: AdminFloatingToast = { ...incoming, localId };
       setToasts((prev) => [item, ...prev].slice(0, 2));
+      playAdminNotificationSound(incoming.type);
 
       const timer = window.setTimeout(() => {
         dismissToast(localId);
@@ -111,7 +140,13 @@ export function AdminFloatingNotifications({
 
   // Surface newly arrived unread inbox alerts cleanly
   useEffect(() => {
-    if (!adminUserId || !Array.isArray(inboxItems) || inboxItems.length === 0) return;
+    unlockAdminNotificationSound();
+    const syncSoundId = window.requestAnimationFrame(() => {
+      setSoundOn(isAdminNotificationSoundEnabled());
+    });
+    if (!adminUserId || !Array.isArray(inboxItems) || inboxItems.length === 0) {
+      return () => window.cancelAnimationFrame(syncSoundId);
+    }
 
     const storageKey = `vision_admin_seen_toast_${adminUserId}`;
     const seenIds = readSeenIds(storageKey);
@@ -226,10 +261,10 @@ export function AdminFloatingNotifications({
         <div
           key={toast.localId}
           role="status"
-          className="pointer-events-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 p-3.5 shadow-xl backdrop-blur-md animate-in slide-in-from-top-3 fade-in duration-200"
+          className="pointer-events-auto rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 overflow-hidden shadow-[0_18px_42px_-12px_rgba(15,23,42,0.28)] backdrop-blur-xl animate-in slide-in-from-top-3 fade-in duration-200"
         >
-          <div className="flex items-start gap-3">
-            <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+          <div className="p-3.5 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5 ring-1 ring-inset ring-blue-500/15">
               <BellRing size={16} />
             </div>
             <button
@@ -241,6 +276,13 @@ export function AdminFloatingNotifications({
               }}
               className="flex-1 min-w-0 text-left cursor-pointer"
             >
+              <div className="flex items-center gap-1.5 mb-0.5">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                  <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                  {toast.type ? toast.type.replace(/_/g, " ") : "Alert"}
+                </span>
+                <span className="text-[10px] font-medium text-slate-400">Just now</span>
+              </div>
               <p className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
                 {toast.title}
               </p>
@@ -254,15 +296,31 @@ export function AdminFloatingNotifications({
                 <ArrowRight size={11} />
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => dismissToast(toast.localId)}
-              aria-label="Dismiss notification"
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer shrink-0"
-            >
-              <X size={14} />
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !soundOn;
+                  setSoundOn(next);
+                  setAdminNotificationSoundEnabled(next);
+                  if (next) playAdminNotificationSound("info", true);
+                }}
+                aria-label={soundOn ? "Mute admin notification sound" : "Unmute admin notification sound"}
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer"
+              >
+                {soundOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.localId)}
+                aria-label="Dismiss notification"
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white rounded-lg cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
           </div>
+          <AdminToastCountdownBar durationMs={AUTO_DISMISS_MS} />
         </div>
       ))}
 

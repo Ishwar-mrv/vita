@@ -354,6 +354,7 @@ self.addEventListener('push', (event) => {
       url: payload.url || '/dashboard',
       type: payload.type || 'info',
     },
+    silent: false,
     vibrate: [150, 50, 150],
     actions: [
       { action: 'open', title: 'Open' },
