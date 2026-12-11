@@ -1,25 +1,26 @@
 import { requireAdminPage } from "@/lib/require-admin";
+import { supabaseAdmin } from "@/lib/supabase-admin";
 import UsersClient from "@/components/system/UsersClient";
 
 export const unstable_instant = false;
 
 export default async function AdminUsersPage() {
-  const { supabase, user } = await requireAdminPage();
+  const { user } = await requireAdminPage();
 
-  // Query unified system users view
-  let { data: users, error } = await supabase
+  // Query unified system users view via service-role client after admin verification
+  let { data: users, error } = await supabaseAdmin
     .from("system_users_overview")
     .select("*")
     .order("created_at", { ascending: false });
 
   // Fallback in case the view is not cached yet
   if (error || !users || users.length === 0) {
-    const { data: profilesList } = await supabase
+    const { data: profilesList } = await supabaseAdmin
       .from("profiles")
       .select("*")
       .order("created_at", { ascending: false });
 
-    const { data: studentsList } = await supabase
+    const { data: studentsList } = await supabaseAdmin
       .from("students")
       .select("id, student_id, name, email, phone");
 
