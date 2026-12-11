@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import StudentTable from "@/components/lms/students/StudentTable";
 import { UserPlus, UserCheck, ArrowRight } from "lucide-react";
 import Link from "next/link";
@@ -13,7 +13,7 @@ export default async function AdminStudentsPage({
   const params = await searchParams;
   const query = params.query || "";
 
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   let dbQuery = supabase
     .from("students")

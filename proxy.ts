@@ -21,8 +21,22 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  const { data: { user } } = await supabase.auth.getUser();
   const { pathname } = request.nextUrl;
+  const isPublicOrSeparateAuth =
+    pathname === "/login" ||
+    pathname === "/unauthorized" ||
+    pathname === "/offline" ||
+    pathname === "/admission" ||
+    pathname.startsWith("/auth/") ||
+    pathname === "/student" ||
+    pathname.startsWith("/student/") ||
+    pathname.startsWith("/api/");
+
+  if (isPublicOrSeparateAuth) {
+    return response;
+  }
+
+  const { data: { user } } = await supabase.auth.getUser();
 
   if (!user) {
     const url = request.nextUrl.clone();
@@ -46,4 +60,8 @@ export async function proxy(request: NextRequest) {
 export const middleware = proxy;
 export default proxy;
 
-export const config = { matcher: ["/admin/:path*"] };
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest|manifest\\.json|sw\\.js|sw-push\\.js|icons/|images/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff2?|css|js|txt|xml)$).*)",
+  ],
+};

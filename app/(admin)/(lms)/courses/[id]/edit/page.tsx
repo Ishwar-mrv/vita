@@ -1,6 +1,6 @@
 import CourseForm from "@/components/lms/courses/CourseForm";
 import { notFound } from "next/navigation";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import Link from "next/link";
 import { ArrowLeft, BookOpen } from "lucide-react";
 
@@ -9,7 +9,7 @@ export const unstable_instant = false;
 export default async function EditCoursePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
   const { data: course, error } = await supabase
     .from("courses")
     .select("*")

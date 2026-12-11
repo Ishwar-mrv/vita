@@ -1,10 +1,10 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import NotificationsClient from "@/components/lms/notifications/NotificationsClient";
 
 export const unstable_instant = false;
 
 export default async function AdminNotificationsPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // 1. Fetch Notification History with Read Counts + delivery target metadata (bounded to recent 100 entries)
   const [{ data: notifications }, { data: historyRows }] = await Promise.all([

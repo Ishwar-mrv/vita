@@ -8,12 +8,12 @@ import {
   Filter, 
   Download
 } from "lucide-react";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 
 export const unstable_instant = false;
 
 export default async function LMSAnalyticsPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // 1. Fetch KPI Statistics in Parallel
   const [

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { BookOpen, Plus } from "lucide-react";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import CoursesTableClient from "@/components/lms/courses/CoursesTableClient";
 
 export const unstable_instant = false;
 
 export default async function AdminCoursesPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
   const { data: courses, error } = await supabase
     .from("courses")
     .select(`

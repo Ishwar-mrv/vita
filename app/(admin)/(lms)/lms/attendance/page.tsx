@@ -1,8 +1,8 @@
-import { createPublicSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import AttendanceClient from "@/components/lms/attendance/AttendanceClient";
 
 export default async function AttendancePage() {
-  const supabase = createPublicSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // Fetch Courses
   const { data: courses } = await supabase

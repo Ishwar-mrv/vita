@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import SearchAndFilter from "@/components/lms/admissions/SearchAndFilter";
 import AdmissionRow from "@/components/lms/admissions/AdmissionRow";
 import AdmissionMobileCard from "@/components/lms/admissions/AdmissionMobileCard";
@@ -18,7 +18,7 @@ export default async function AdminAdmissionsPage({
   const query = params.query || "";
   const activeTab = params.tab === "inquiries" ? "inquiries" : "registered";
 
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // 1. Fetch Registered Pre-Admission Students from `students`
   const { data: rawPreStudents } = await supabase

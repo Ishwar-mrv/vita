@@ -1,53 +1,16 @@
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { requireAdminPage } from "@/lib/require-admin";
+import { notFound } from "next/navigation";
 import BlogForm from "@/components/web/BlogForm";
 
 export const unstable_instant = false;
 import fs from "fs";
 import path from "path";
 
-
-
-// 🔐 Server Supabase
-async function getSupabase() {
-  const cookieStore = await cookies();
-
-  return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: () => { },
-      },
-    }
-  );
-}
-
 export default async function EditBlogPage(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
-  const supabase = await getSupabase();
-
-  // 🔐 Auth check
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) redirect("/login");
-
-  // 👑 Admin check
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (profile?.role !== "admin") {
-    redirect("/unauthorized");
-  }
+  await requireAdminPage();
 
   // 📄 Fetch blog
   const blogsFilePath = "c:\\Users\\as007\\vision-web\\features\\blog\\data\\blogs.json";

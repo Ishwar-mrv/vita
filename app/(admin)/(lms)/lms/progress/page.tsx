@@ -1,10 +1,10 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import ProgressTable from "@/components/lms/progress/ProgressTable";
 
 export const unstable_instant = false;
 
 export default async function LMSProgressPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // 1. Fetch students & enrollments
   const { data: students, error: studentsError } = await supabase

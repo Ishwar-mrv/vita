@@ -1,5 +1,5 @@
 import BatchForm from "@/components/web/BatchForm";
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import { notFound } from "next/navigation";
 
 export const unstable_instant = false;
@@ -12,7 +12,7 @@ interface EditBatchPageProps {
 
 export default async function EditBatchPage({ params }: EditBatchPageProps) {
   const { id } = await params;
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   const { data: batch, error } = await supabase
     .from("batches")

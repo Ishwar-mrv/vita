@@ -1,5 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { redirect } from "next/navigation";
+import { requireAdminPage } from "@/lib/require-admin";
 import Link from "next/link";
 import DeleteButton from "@/components/ui/DeleteButton";
 import fs from "fs";
@@ -8,14 +7,7 @@ import { FileText, Plus, ArrowUpRight, Globe, PenLine, Eye } from "lucide-react"
 export const unstable_instant = false;
 
 export default async function AdminBlogsPage() {
-  const supabase = await createServerSupabaseClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single();
-  if (profile?.role !== "admin") redirect("/unauthorized");
+  await requireAdminPage();
 
   // Read blogs from JSON
   let blogsList: any[] = [];

@@ -1,10 +1,10 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import FeesClient from "@/components/lms/fees/FeesClient";
 
 export const unstable_instant = false;
 
 export default async function AdminFeesPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // 1. Fetch Fee Records with Student & Course info
   const { data: fees } = await supabase

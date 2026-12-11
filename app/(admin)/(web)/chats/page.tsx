@@ -1,5 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { redirect } from "next/navigation";
+import { requireAdminPage } from "@/lib/require-admin";
 import WebChatsClient from "@/components/web/WebChatsClient";
 import { MessageSquare } from "lucide-react";
 
@@ -12,14 +11,7 @@ export default async function WebChatsPage({
 }: {
   searchParams: Promise<{ page?: string }>;
 }) {
-  const supabase = await createServerSupabaseClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single();
-  if (profile?.role !== "admin") redirect("/unauthorized");
+  const { supabase } = await requireAdminPage();
 
   const params = await searchParams;
   const page = Math.max(1, parseInt(params.page || "1"));

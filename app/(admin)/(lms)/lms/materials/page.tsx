@@ -1,8 +1,8 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import MaterialsClient from "@/components/lms/materials/MaterialsClient";
 
 export default async function MaterialsAdminPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
   
   const { data: courses } = await supabase
     .from("courses")

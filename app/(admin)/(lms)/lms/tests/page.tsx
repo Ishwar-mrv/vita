@@ -1,8 +1,8 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import TestsClient from "@/components/lms/tests/TestsClient";
 
 export default async function TestsAdminPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
   
   const { data: courses } = await supabase
     .from("courses")

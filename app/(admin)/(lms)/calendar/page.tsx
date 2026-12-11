@@ -1,10 +1,10 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import { GoogleCalendarClient } from "@/components/lms/calendar";
 
 export const unstable_instant = false;
 
 export default async function AdminCalendarPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   // 1. Fetch current schedules and events in parallel
   const [schedulesRes, eventsRes] = await Promise.all([

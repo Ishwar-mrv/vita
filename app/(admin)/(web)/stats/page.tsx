@@ -1,5 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { redirect } from "next/navigation";
+import { requireAdminPage } from "@/lib/require-admin";
 import Link from "next/link";
 import fs from "fs";
 import { updateStats } from "@/app/actions/web/stats";
@@ -8,14 +7,7 @@ import { ArrowLeft, BarChart3, Save } from "lucide-react";
 export const unstable_instant = false;
 
 export default async function ManageStatsPage() {
-  const supabase = await createServerSupabaseClient();
-
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single();
-  if (profile?.role !== "admin") redirect("/unauthorized");
+  await requireAdminPage();
 
   // Load existing stats from JSON
   const statsFilePath = "c:\\Users\\as007\\vision-web\\features\\admin\\data\\stats.json";

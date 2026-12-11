@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { X, Clock, HelpCircle, BookOpen, ChevronRight } from "lucide-react";
@@ -8,7 +8,7 @@ export const unstable_instant = false;
 
 export default async function TestQuestionsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
   
   const { data: test } = await supabase
     .from("tests")

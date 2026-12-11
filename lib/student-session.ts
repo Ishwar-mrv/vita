@@ -2,9 +2,15 @@ import "server-only";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
-const secretStr = process.env.SESSION_SECRET || "default_fallback_secret_must_change_in_production";
-const key = new TextEncoder().encode(secretStr);
 const COOKIE = "student_session";
+
+function getSessionKey(): Uint8Array {
+  const secretStr = process.env.SESSION_SECRET;
+  if (!secretStr || secretStr.length < 16) {
+    throw new Error("SESSION_SECRET environment variable must be configured.");
+  }
+  return new TextEncoder().encode(secretStr);
+}
 
 export interface StudentSessionPayload {
   id: string;
@@ -21,7 +27,7 @@ export async function createStudentSession(s: StudentSessionPayload) {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("24h")
-    .sign(key);
+    .sign(getSessionKey());
 
   const cookieStore = await cookies();
   cookieStore.set(COOKIE, token, {
@@ -38,7 +44,7 @@ export async function getStudentSession(): Promise<StudentSessionPayload | null>
   const token = cookieStore.get(COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, key);
+    const { payload } = await jwtVerify(token, getSessionKey());
     if (!payload?.id || !payload?.student_id) return null;
     return {
       id: payload.id as string,

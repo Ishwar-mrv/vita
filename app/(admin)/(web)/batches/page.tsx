@@ -1,4 +1,4 @@
-import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { requireAdminPage } from "@/lib/require-admin";
 import Link from "next/link";
 import BatchListClient from "@/components/web/BatchListClient";
 import { Plus } from "lucide-react";
@@ -6,7 +6,7 @@ import { Plus } from "lucide-react";
 export const unstable_instant = false;
 
 export default async function BatchesPage() {
-  const supabase = await createServerSupabaseClient();
+  const { supabase } = await requireAdminPage();
 
   const { data: batches } = await supabase
     .from("batches")
